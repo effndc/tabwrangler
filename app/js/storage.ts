@@ -230,6 +230,16 @@ export async function unpauseExtension(): Promise<void> {
   ]);
 }
 
+/**
+ * Pauses on a fresh install, so no tab can close until the user chooses to start Tab Wrangler.
+ * Extension and browser updates keep whatever state the user left.
+ */
+export async function pauseOnInstall(
+  reason: chrome.runtime.InstalledDetails["reason"],
+): Promise<void> {
+  if (reason === "install") await pauseExtension();
+}
+
 export function lockTabId(tabId: number) {
   return ASYNC_LOCK.acquire("persist:settings", async () => {
     const { lockedIds } = await chrome.storage.sync.get({ lockedIds: [] });

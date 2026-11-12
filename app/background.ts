@@ -8,6 +8,7 @@ import {
   migrateLocal,
   migrateSync,
   onActiveHoursChanged,
+  pauseOnInstall,
   setIdle,
 } from "./js/storage";
 import { CHECK_TO_CLOSE_INTERVAL_MS, IDLE_PERMISSIONS } from "./js/constants";
@@ -103,7 +104,10 @@ async function updateIcon(tab?: chrome.tabs.Tab): Promise<void> {
 }
 
 const debouncedUpdateLastAccessed = debounce(updateLastAccessed, 1000);
-chrome.runtime.onInstalled.addListener(async () => {
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  // First, before anything else can fail: a fresh install must not close tabs until it is started.
+  await pauseOnInstall(reason);
+
   // Without a known start time, conservatively treat every saved tab's group as stale
   const { browserStartedAt } = await chrome.storage.local.get("browserStartedAt");
   if (browserStartedAt == null) await chrome.storage.local.set({ browserStartedAt: Date.now() });
