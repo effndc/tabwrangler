@@ -1,4 +1,4 @@
-import { shiftTabTimes, unwrangleTabs } from "./localStorageActions";
+import { resetTabTimesAfterTimedPause, shiftTabTimes, unwrangleTabs } from "./localStorageActions";
 import settings from "../settings";
 
 beforeEach(async () => {
@@ -45,6 +45,77 @@ describe("shiftTabTimes", () => {
 
     const { tabTimes } = await chrome.storage.local.get("tabTimes");
     expect(tabTimes["1"]).toBe(unpausedAtMs);
+  });
+});
+
+describe("resetTabTimesAfterTimedPause", () => {
+  const resumedAtMs = 900_000;
+  const pausedTabUrls = ["https://example.com/before", "https://example.com/also-before"];
+
+  function mockOpenTabs(tabs: Array<Partial<chrome.tabs.Tab>>) {
+    (chrome.tabs.query as jest.Mock).mockResolvedValue(tabs);
+  }
+
+  beforeEach(() => {
+    jest.spyOn(Date, "now").mockReturnValue(resumedAtMs);
+  });
+
+  test("gives a tab that was open when the pause began a full timer", async () => {
+    mockOpenTabs([{ id: 1, url: "https://example.com/before" }]);
+    await chrome.storage.local.set({ tabTimes: { "1": 500 } });
+
+    await resetTabTimesAfterTimedPause(pausedTabUrls);
+
+    const { tabTimes } = await chrome.storage.local.get("tabTimes");
+    expect(tabTimes["1"]).toBe(resumedAtMs);
+  });
+
+  test("gives it a full timer even when it was used during the pause", async () => {
+    mockOpenTabs([{ id: 1, url: "https://example.com/before" }]);
+    await chrome.storage.local.set({ tabTimes: { "1": 600_000 } });
+
+    await resetTabTimesAfterTimedPause(pausedTabUrls);
+
+    const { tabTimes } = await chrome.storage.local.get("tabTimes");
+    expect(tabTimes["1"]).toBe(resumedAtMs);
+  });
+
+  test("ages a tab opened during the pause from when it was last used", async () => {
+    mockOpenTabs([
+      { id: 1, url: "https://example.com/before" },
+      { id: 2, url: "https://example.com/opened-early-in-the-pause" },
+      { id: 3, url: "https://example.com/used-just-now" },
+    ]);
+    await chrome.storage.local.set({ tabTimes: { "1": 500, "2": 100_000, "3": 899_000 } });
+
+    await resetTabTimesAfterTimedPause(pausedTabUrls);
+
+    const { tabTimes } = await chrome.storage.local.get("tabTimes");
+    expect(tabTimes).toEqual({ "1": resumedAtMs, "2": 100_000, "3": 899_000 });
+  });
+
+  test("treats a tab it can't place like one from before the pause", async () => {
+    mockOpenTabs([
+      { id: 1 }, // no URL
+      { id: 2, url: "https://example.com/opened-during" }, // no time
+      { url: "https://example.com/no-id" },
+    ]);
+    await chrome.storage.local.set({ tabTimes: { "1": 500 } });
+
+    await resetTabTimesAfterTimedPause(pausedTabUrls);
+
+    const { tabTimes } = await chrome.storage.local.get("tabTimes");
+    expect(tabTimes).toEqual({ "1": resumedAtMs, "2": resumedAtMs });
+  });
+
+  test("leaves the times of tabs that are no longer open alone", async () => {
+    mockOpenTabs([]);
+    await chrome.storage.local.set({ tabTimes: { "9": 500 } });
+
+    await resetTabTimesAfterTimedPause(pausedTabUrls);
+
+    const { tabTimes } = await chrome.storage.local.get("tabTimes");
+    expect(tabTimes).toEqual({ "9": 500 });
   });
 });
 

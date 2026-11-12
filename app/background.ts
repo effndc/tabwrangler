@@ -9,6 +9,7 @@ import {
   migrateSync,
   onActiveHoursChanged,
   setIdle,
+  unpauseIfTimedPauseOver,
 } from "./js/storage";
 import { CHECK_TO_CLOSE_INTERVAL_MS, IDLE_PERMISSIONS } from "./js/constants";
 import { RuntimeMessage, UnwrangleTabsResponse } from "./js/messages";
@@ -292,8 +293,12 @@ async function checkToClose() {
       updateIcon();
     }
 
-    // Extension is paused, no work needs to be done.
-    if (storageSyncPersist.paused) return;
+    // Extension is paused, no work needs to be done unless a timed pause has run out. Then the next
+    // check, with the pause over, closes what is stale.
+    if (storageSyncPersist.paused) {
+      await unpauseIfTimedPauseOver();
+      return;
+    }
 
     const idle = await isIdle();
     await setIdle(idle);

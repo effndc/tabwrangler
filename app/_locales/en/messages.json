@@ -145,6 +145,40 @@
     "description": "Label for button that pauses the extension",
     "message": "Pause"
   },
+  "extension_pauseFor": {
+    "description": "Heading of the menu next to the Pause button listing lengths of time to pause for, like '4 hours' or '3 days'. Also the label of the button that opens that menu.",
+    "message": "Pause for…"
+  },
+  "extension_pauseFor_amount": {
+    "description": "Label of the number input for a custom length of time to pause for",
+    "message": "Number of hours or days"
+  },
+  "extension_pauseFor_help": {
+    "description": "Explains under the list of pause lengths what happens to open tabs when a timed pause ends",
+    "message": "When the time is up, tabs that were open when the pause began get a full timer. Tabs opened during the pause are timed from when you last used them, so the ones you have not used for a while are closed."
+  },
+  "extension_pauseFor_unit": {
+    "description": "Label of the select choosing whether a custom pause length is in hours or days",
+    "message": "Unit of time"
+  },
+  "extension_pauseFor_unit_days": {
+    "description": "Unit of a custom pause length, shown after a number input",
+    "message": "days"
+  },
+  "extension_pauseFor_unit_hours": {
+    "description": "Unit of a custom pause length, shown after a number input",
+    "message": "hours"
+  },
+  "extension_pausedUntil": {
+    "description": "Shown while Tab Wrangler is paused for a set length of time, with the date and time the pause ends",
+    "message": "Paused until $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "Nov 19, 3:00 PM"
+      }
+    }
+  },
   "extension_resume": {
     "description": "Label for button that resumes (unpauses) the extension",
     "message": "Resume"

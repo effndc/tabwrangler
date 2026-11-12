@@ -126,6 +126,37 @@ export function shiftTabTimes(pausedAtMs: number) {
   });
 }
 
+/**
+ * Sets tab times when a timed pause ends. A timed pause is for a stretch of focused work, which
+ * leaves behind the tabs opened for it, so it ends the opposite way to `shiftTabTimes`:
+ *
+ * - A tab that was open when the pause began gets a full timer. It was set aside for the pause, and
+ *   would otherwise be the least recently used tab and the first one closed.
+ * - A tab opened during the pause keeps its time, so it is aged from when it was last used and the
+ *   pause counts against it. The ones not used for a while are stale at once.
+ *
+ * Tabs are told apart by URL because tab IDs do not survive a browser restart, and a pause of
+ * several days is likely to span one.
+ */
+export function resetTabTimesAfterTimedPause(pausedTabUrls: string[]) {
+  return ASYNC_LOCK.acquire("local.tabTimes", async () => {
+    const [tabs, { tabTimes }] = await Promise.all([
+      chrome.tabs.query({}),
+      chrome.storage.local.get<{ tabTimes: TabTimes }>({ tabTimes: {} }),
+    ]);
+
+    const now = Date.now();
+    const urls = new Set(pausedTabUrls);
+    for (const tab of tabs) {
+      if (tab.id == null) continue;
+      // A tab without a URL or a time can't be placed, so it is kept like one from before the pause.
+      if (tab.url == null || urls.has(tab.url) || tabTimes[tab.id] == null) tabTimes[tab.id] = now;
+    }
+    console.debug("[resetTabTimesAfterTimedPause] Reset tabTimes of tabs open before the pause");
+    await chrome.storage.local.set({ tabTimes });
+  });
+}
+
 export function setTabTimes(tabIds: string[], tabTime: number) {
   return ASYNC_LOCK.acquire("local.tabTimes", async () => {
     const { tabTimes } = await chrome.storage.local.get<{ tabTimes: TabTimes }>({
