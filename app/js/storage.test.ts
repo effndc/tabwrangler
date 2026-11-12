@@ -4,6 +4,7 @@ import {
   migrateSync,
   onActiveHoursChanged,
   pauseExtension,
+  pauseOnInstall,
   setIdle,
   unpauseExtension,
 } from "./storage";
@@ -60,6 +61,39 @@ describe("setIdle", () => {
     const { tabTimes } = await chrome.storage.local.get("tabTimes");
     expect(tabTimes["1"]).toBe(500);
   });
+});
+
+describe("pauseOnInstall", () => {
+  beforeEach(async () => {
+    await chrome.storage.sync.clear();
+  });
+
+  test("pauses a fresh install", async () => {
+    jest.spyOn(Date, "now").mockReturnValue(46_000);
+
+    await pauseOnInstall("install");
+
+    const [{ pausedAt }, sync] = await Promise.all([
+      chrome.storage.local.get("pausedAt"),
+      chrome.storage.sync.get("persist:settings"),
+    ]);
+    expect(pausedAt).toBe(46_000);
+    expect(sync["persist:settings"].paused).toBe(true);
+  });
+
+  test.each(["update", "chrome_update", "shared_module_update"] as const)(
+    "leaves a running extension running on %s",
+    async (reason) => {
+      await pauseOnInstall(reason);
+
+      const [{ pausedAt }, sync] = await Promise.all([
+        chrome.storage.local.get("pausedAt"),
+        chrome.storage.sync.get("persist:settings"),
+      ]);
+      expect(pausedAt).toBeUndefined();
+      expect(sync["persist:settings"]).toBeUndefined();
+    },
+  );
 });
 
 describe("pauseExtension", () => {
