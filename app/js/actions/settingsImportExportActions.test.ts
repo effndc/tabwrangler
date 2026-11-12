@@ -33,6 +33,12 @@ const TAB_RULES: TabRulesConfig = {
   rules: [
     { id: "pinned", match: "every", when: [{ type: "pinned" }], then: { action: "lock" } },
     {
+      id: "watching",
+      match: "every",
+      when: [{ type: "url", op: "includes", value: "udemy.com" }, { type: "active" }],
+      then: { action: "pauseTimers" },
+    },
+    {
       id: "video",
       match: "some",
       when: [
@@ -424,6 +430,35 @@ describe("importSettings", () => {
                 then: { action: "stale", afterSeconds: -5, save: "corral" },
               },
             ],
+          },
+        },
+      },
+    ],
+    [
+      "tabRules",
+      {
+        settings: {
+          tabRules: {
+            version: 1,
+            rules: [
+              {
+                id: "a",
+                match: "every",
+                when: [{ type: "active" }],
+                then: { action: "pauseTimers" },
+              },
+            ],
+          },
+        },
+      },
+    ],
+    [
+      "tabRules",
+      {
+        settings: {
+          tabRules: {
+            version: 1,
+            rules: [{ id: "a", match: "every", when: [], then: { action: "pauseTimers" } }],
           },
         },
       },

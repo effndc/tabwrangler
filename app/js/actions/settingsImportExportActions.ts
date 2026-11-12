@@ -5,6 +5,7 @@ import {
   type TabCondition,
   type TabRule,
   type TabRulesConfig,
+  alwaysPausesTimers,
 } from "../tabRules";
 import settings, { type SettingsSchema } from "../settings";
 import { getStorageSyncPersist } from "../queries";
@@ -118,6 +119,7 @@ function isActiveHours(value: unknown): value is ActiveHours {
 function isTabCondition(value: unknown): value is TabCondition {
   if (!isObject(value)) return false;
   switch (value.type) {
+    case "active":
     case "audible":
     case "pinned":
       return true;
@@ -136,6 +138,7 @@ function isRuleOutcome(value: unknown): value is RuleOutcome {
   if (!isObject(value)) return false;
   switch (value.action) {
     case "lock":
+    case "pauseTimers":
       return true;
     case "stale":
       return (
@@ -157,7 +160,9 @@ function isTabRule(value: unknown): value is TabRule {
     (value.match === "every" || value.match === "some") &&
     Array.isArray(value.when) &&
     value.when.every(isTabCondition) &&
-    isRuleOutcome(value.then)
+    isRuleOutcome(value.then) &&
+    // The options page refuses these too: such a rule would stop Tab Wrangler for good.
+    !alwaysPausesTimers(value as unknown as TabRule)
   );
 }
 
