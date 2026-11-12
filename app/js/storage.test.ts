@@ -7,6 +7,7 @@ import {
   pauseOnInstall,
   setIdle,
   unpauseExtension,
+  unpauseIfTimedPauseOver,
 } from "./storage";
 import { TextEncoder } from "util";
 import settings from "./settings";
@@ -257,6 +258,138 @@ describe("excludeTimeOutsideActiveHours", () => {
 
     const { tabTimes } = await chrome.storage.local.get("tabTimes");
     expect(tabTimes["1"]).toBe(tabTime + (mondayAt - fridayEndAt));
+  });
+});
+
+describe("timed pause", () => {
+  const pausedAtMs = 100_000;
+  const untilMs = 500_000;
+  const LOCAL_KEYS = ["pausedAt", "pausedTabUrls", "pausedUntil"];
+
+  function mockOpenTabs(tabs: Array<Partial<chrome.tabs.Tab>>) {
+    (chrome.tabs.query as jest.Mock).mockResolvedValue(tabs);
+  }
+
+  async function isPaused() {
+    const { "persist:settings": persisted } = await chrome.storage.sync.get("persist:settings");
+    return persisted?.paused;
+  }
+
+  beforeEach(() => {
+    jest.spyOn(Date, "now").mockReturnValue(pausedAtMs);
+    mockOpenTabs([
+      { id: 1, url: "https://example.com/before" },
+      { id: 2, url: "https://example.com/before" },
+      { id: 3 },
+    ]);
+  });
+
+  test("records when it ends and the tabs open when it began", async () => {
+    await pauseExtension(untilMs);
+
+    expect(await isPaused()).toBe(true);
+    expect(await chrome.storage.local.get(LOCAL_KEYS)).toEqual({
+      pausedAt: pausedAtMs,
+      pausedTabUrls: ["https://example.com/before"],
+      pausedUntil: untilMs,
+    });
+  });
+
+  test("keeps when it began and its tabs when given a later end", async () => {
+    await pauseExtension(untilMs);
+    jest.spyOn(Date, "now").mockReturnValue(300_000);
+    mockOpenTabs([{ id: 4, url: "https://example.com/opened-during" }]);
+
+    await pauseExtension(900_000);
+
+    expect(await chrome.storage.local.get(LOCAL_KEYS)).toEqual({
+      pausedAt: pausedAtMs,
+      pausedTabUrls: ["https://example.com/before"],
+      pausedUntil: 900_000,
+    });
+  });
+
+  test("keeps when a pause without an end began when it is given one", async () => {
+    await pauseExtension();
+    jest.spyOn(Date, "now").mockReturnValue(300_000);
+
+    await pauseExtension(untilMs);
+
+    expect(await chrome.storage.local.get(LOCAL_KEYS)).toEqual({
+      pausedAt: pausedAtMs,
+      pausedTabUrls: ["https://example.com/before"],
+      pausedUntil: untilMs,
+    });
+  });
+
+  test("becomes a pause without an end when paused again without one", async () => {
+    await pauseExtension(untilMs);
+
+    await pauseExtension();
+
+    expect(await isPaused()).toBe(true);
+    expect(await chrome.storage.local.get(LOCAL_KEYS)).toEqual({ pausedAt: pausedAtMs });
+  });
+
+  test("does not end before its time", async () => {
+    await pauseExtension(untilMs);
+    jest.spyOn(Date, "now").mockReturnValue(untilMs - 1);
+
+    expect(await unpauseIfTimedPauseOver()).toBe(false);
+    expect(await isPaused()).toBe(true);
+  });
+
+  test("ends by itself once its time is up", async () => {
+    await chrome.storage.local.set({ tabTimes: { "1": 500, "4": 200_000, "5": 499_000 } });
+    await pauseExtension(untilMs);
+    mockOpenTabs([
+      { id: 1, url: "https://example.com/before" },
+      { id: 4, url: "https://example.com/opened-early-in-the-pause" },
+      { id: 5, url: "https://example.com/used-just-now" },
+    ]);
+    jest.spyOn(Date, "now").mockReturnValue(untilMs);
+
+    expect(await unpauseIfTimedPauseOver()).toBe(true);
+
+    expect(await isPaused()).toBe(false);
+    expect(await chrome.storage.local.get(LOCAL_KEYS)).toEqual({});
+    // The tab set aside for the pause gets a full timer; the pause counts against the others.
+    const { tabTimes } = await chrome.storage.local.get("tabTimes");
+    expect(tabTimes).toEqual({ "1": untilMs, "4": 200_000, "5": 499_000 });
+  });
+
+  test("ends the same way when resumed early", async () => {
+    await chrome.storage.local.set({ tabTimes: { "1": 500, "4": 200_000 } });
+    await pauseExtension(untilMs);
+    mockOpenTabs([
+      { id: 1, url: "https://example.com/before" },
+      { id: 4, url: "https://example.com/opened-during" },
+    ]);
+    jest.spyOn(Date, "now").mockReturnValue(300_000);
+
+    await unpauseExtension();
+
+    const { tabTimes } = await chrome.storage.local.get("tabTimes");
+    expect(tabTimes).toEqual({ "1": 300_000, "4": 200_000 });
+  });
+
+  test("never ends a pause without an end", async () => {
+    await pauseExtension();
+    jest.spyOn(Date, "now").mockReturnValue(untilMs * 10);
+
+    expect(await unpauseIfTimedPauseOver()).toBe(false);
+    expect(await isPaused()).toBe(true);
+  });
+
+  test("leaves a pause without an end shifting tab times when it is resumed", async () => {
+    await chrome.storage.local.set({ tabTimes: { "1": 500 } });
+    await pauseExtension();
+    jest.spyOn(Date, "now").mockReturnValue(300_000);
+
+    await unpauseExtension();
+
+    const { tabTimes } = await chrome.storage.local.get("tabTimes");
+    expect(tabTimes["1"]).toBe(500 + (300_000 - pausedAtMs));
   });
 });
 

@@ -1,6 +1,10 @@
 import { type ActiveHours, inactiveMs, isWithinActiveHours } from "./activeHours";
 import { LEGACY_RULE_SETTINGS, type LegacyRuleSettings } from "./tabRules";
-import { setTabTime, shiftTabTimes } from "./actions/localStorageActions";
+import {
+  resetTabTimesAfterTimedPause,
+  setTabTime,
+  shiftTabTimes,
+} from "./actions/localStorageActions";
 import settings, { SETTINGS_DEFAULTS, buildTabRulesFromStoredLegacySettings } from "./settings";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import AsyncLock from "async-lock";
@@ -206,28 +210,78 @@ function shiftTabTimesForActiveHours(
   });
 }
 
-export async function pauseExtension(): Promise<void> {
+// A timed pause, kept in local storage with `pausedAt`: the browser it was started in ends it.
+export interface TimedPauseState {
+  // URLs of the tabs open when the timed pause began. See `resetTabTimesAfterTimedPause`.
+  pausedTabUrls: string[] | null;
+  // When the pause ends by itself.
+  pausedUntil: number | null;
+}
+
+export const TIMED_PAUSE_STATE_DEFAULTS: TimedPauseState = {
+  pausedTabUrls: null,
+  pausedUntil: null,
+};
+
+/**
+ * Pauses until resumed or, with `untilMs`, until that time. Giving a pause already under way an end
+ * time, or a later one, keeps when it began and the tabs that were open then.
+ */
+export async function pauseExtension(untilMs?: number): Promise<void> {
   // Pausing is user activity, so end any idle period now. Otherwise the idle period would overlap
   // the pause and tab times would be shifted for both.
   await setIdle(false);
+
+  const [{ paused }, local] = await Promise.all([
+    getStorageSyncPersist(),
+    chrome.storage.local.get<TimedPauseState & { pausedAt: number | null }>({
+      ...TIMED_PAUSE_STATE_DEFAULTS,
+      pausedAt: null,
+    }),
+  ]);
+  const pausedAt = paused && local.pausedAt != null ? local.pausedAt : null;
+
+  if (untilMs == null) {
+    await Promise.all([
+      mutateStorageSyncPersist({ key: "paused", value: true }),
+      chrome.storage.local.set({ pausedAt: pausedAt ?? Date.now() }),
+      chrome.storage.local.remove(["pausedTabUrls", "pausedUntil"]),
+    ]);
+    return;
+  }
+
+  let { pausedTabUrls } = local;
+  if (pausedAt == null || pausedTabUrls == null) {
+    const tabs = await chrome.tabs.query({});
+    pausedTabUrls = [...new Set(tabs.flatMap((tab) => tab.url ?? []))];
+  }
   await Promise.all([
     mutateStorageSyncPersist({ key: "paused", value: true }),
-    chrome.storage.local.set({ pausedAt: Date.now() }),
+    chrome.storage.local.set({
+      pausedAt: pausedAt ?? Date.now(),
+      pausedTabUrls,
+      pausedUntil: untilMs,
+    }),
   ]);
 }
 
 export async function unpauseExtension(): Promise<void> {
-  const { pausedAt } = await chrome.storage.local.get<{ pausedAt: number | null }>({
-    pausedAt: null,
-  });
+  const { pausedAt, pausedTabUrls } = await chrome.storage.local.get<
+    TimedPauseState & { pausedAt: number | null }
+  >({ ...TIMED_PAUSE_STATE_DEFAULTS, pausedAt: null });
 
-  // Shift all tab times so time spent paused does not count against tab times. For example, if a
-  // tab had 1 min remaining, extension paused for 45sec, tab should still have 1min on resume.
-  if (pausedAt != null) await shiftTabTimes(pausedAt);
+  if (pausedAt != null) {
+    // A timed pause gives the tabs set aside for it a full timer and ages the ones opened during
+    // it. Any other pause shifts all tab times so time spent paused does not count against them.
+    // For example, if a tab had 1 min remaining, extension paused for 45sec, tab should still have
+    // 1min on resume.
+    if (pausedTabUrls != null) await resetTabTimesAfterTimedPause(pausedTabUrls);
+    else await shiftTabTimes(pausedAt);
+  }
 
   await Promise.all([
     mutateStorageSyncPersist({ key: "paused", value: false }),
-    chrome.storage.local.remove("pausedAt"),
+    chrome.storage.local.remove(["pausedAt", "pausedTabUrls", "pausedUntil"]),
   ]);
 }
 
@@ -239,6 +293,18 @@ export async function pauseOnInstall(
   reason: chrome.runtime.InstalledDetails["reason"],
 ): Promise<void> {
   if (reason === "install") await pauseExtension();
+}
+
+/**
+ * Resumes when a timed pause has run out. Returns whether it did.
+ */
+export async function unpauseIfTimedPauseOver(): Promise<boolean> {
+  const { pausedUntil } = await chrome.storage.local.get<TimedPauseState>(
+    TIMED_PAUSE_STATE_DEFAULTS,
+  );
+  if (pausedUntil == null || Date.now() < pausedUntil) return false;
+  await unpauseExtension();
+  return true;
 }
 
 export function lockTabId(tabId: number) {

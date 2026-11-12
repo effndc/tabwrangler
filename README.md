@@ -90,6 +90,11 @@ Wrangler is allowed to close.
   matches it, like while a training page is the tab in view (the active tab of the browser window
   in front): add a rule with the "Pause all tab timers" action. The tab doing the pausing shows
   "Pausing timers".
+- **Pause for a set time**: The menu next to the Pause button pauses for a number of hours or days,
+  for a stretch of focused work that opens a lot of tabs. When the time is up, or you resume early,
+  tabs that were open when the pause began get a full timer, and tabs opened during the pause are
+  timed from when you last used them. The ones you have not used for a while are closed and saved
+  to the Corral, and the tabs you set aside are not the first to go.
 
 ### Options Tab
 

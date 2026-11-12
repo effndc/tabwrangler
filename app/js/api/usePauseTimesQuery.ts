@@ -1,4 +1,9 @@
-import { CLOCK_STATE_DEFAULTS, type ClockState } from "../storage";
+import {
+  CLOCK_STATE_DEFAULTS,
+  type ClockState,
+  TIMED_PAUSE_STATE_DEFAULTS,
+  type TimedPauseState,
+} from "../storage";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
@@ -7,7 +12,7 @@ const PAUSE_TIMES_QUERY_KEY = ["pauseTimesQuery"] as const;
 /**
  * Returns when the extension was paused on this device and when the browser became idle. Tab
  * timers do not count down after either time. Also returns how far tab times exclude time outside
- * active hours.
+ * active hours, and when a timed pause ends.
  */
 export default function usePauseTimesQuery() {
   const queryClient = useQueryClient();
@@ -19,7 +24,10 @@ export default function usePauseTimesQuery() {
     ) {
       if (
         areaName === "local" &&
-        ("clockCheckedAt" in changes || "idleAt" in changes || "pausedAt" in changes)
+        ("clockCheckedAt" in changes ||
+          "idleAt" in changes ||
+          "pausedAt" in changes ||
+          "pausedUntil" in changes)
       )
         queryClient.invalidateQueries({ queryKey: PAUSE_TIMES_QUERY_KEY });
     }
@@ -28,7 +36,11 @@ export default function usePauseTimesQuery() {
   }, [queryClient]);
 
   return useQuery({
-    queryFn: () => chrome.storage.local.get<ClockState>(CLOCK_STATE_DEFAULTS),
+    queryFn: () =>
+      chrome.storage.local.get<ClockState & Pick<TimedPauseState, "pausedUntil">>({
+        ...CLOCK_STATE_DEFAULTS,
+        pausedUntil: TIMED_PAUSE_STATE_DEFAULTS.pausedUntil,
+      }),
     queryKey: PAUSE_TIMES_QUERY_KEY,
   });
 }

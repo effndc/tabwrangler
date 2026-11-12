@@ -40,6 +40,8 @@ All coordination goes through storage events:
 | `local` | `persist:localStorage` | Saved/closed tabs, statistics, install date                              |
 | `local` | `tabTimes`             | `{ [tabId]: lastAccessedTimestamp }` — written frequently, kept separate |
 | `local` | `pausedAt`             | Timestamp when paused; absent when running                               |
+| `local` | `pausedUntil`          | Timestamp when a timed pause ends by itself; absent otherwise            |
+| `local` | `pausedTabUrls`        | URLs of tabs open when a timed pause began; they get full timers when it ends |
 | `local` | `idleAt`               | Timestamp when timers stopped for an idle browser (`pauseWhenIdle`) or a `pauseTimers` rule; absent when running |
 | `local` | `browserStartedAt`     | Timestamp of last browser start; saved `groupId`s older than it are stale |
 | `local` | `clockCheckedAt`       | `tabTimes` exclude time outside `activeHours` up to this timestamp        |
