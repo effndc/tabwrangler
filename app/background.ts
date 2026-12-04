@@ -472,10 +472,14 @@ async function migratePersistedData(
     const activeHours = settings.get("activeHours");
 
     // Time the browser was closed. Applied to migrated timestamps so that offline time
-    // is not counted against a tab's countdown.
+    // is not counted against a tab's countdown. Not applied when timers were paused (manually or
+    // by idle) as the browser closed: resuming them excludes everything since they paused, which
+    // includes the offline time.
+    const wasIdleOrPaused = clock.idleAt != null || (paused && clock.pausedAt != null);
+    const offlineGap = lastSeenAt == null || wasIdleOrPaused ? 0 : Math.max(0, now - lastSeenAt);
+
     let migratedLockedIds = 0;
     let migratedTabTimes = 0;
-    const offlineGap = lastSeenAt == null ? 0 : Math.max(0, now - lastSeenAt);
     const lockedTabPersistKeySet = new Set(lockedTabPersistKeys);
     const tabsToRelock: chrome.tabs.Tab[] = [];
     const nextTabTimes: TabTimes = {};
@@ -547,9 +551,16 @@ async function migratePersistedData(
 }
 
 async function startup() {
+  // Session storage survives a service worker restart but is cleared when the browser restarts
+  // (and when the extension is installed, updated, or reloaded).
+  const { startupCompletedAt } = await chrome.storage.session.get<{ startupCompletedAt?: number }>(
+    "startupCompletedAt",
+  );
+  const isBrowserLaunch = startupCompletedAt == null;
+
   await Promise.all([
     // Wait for browser to finish restoring tabs from the previous session before migrating data.
-    tabsRestoredPromise,
+    isBrowserLaunch ? tabsRestoredPromise : null,
     settings.init(),
     tabGroupTitles.init(),
     frontWindow.init(),
@@ -557,17 +568,18 @@ async function startup() {
 
   await Promise.all([updateIcon(), updateClosedCount()]);
 
-  if (settings.get("purgeClosedTabs") !== false) await removeAllSavedTabs();
+  if (isBrowserLaunch && settings.get("purgeClosedTabs") !== false) await removeAllSavedTabs();
 
   const allTabs = await chrome.tabs.query({});
   await settings.cleanupLockedIds(allTabs);
 
-  // Runs on every startup rather than detecting a browser restart: tabs whose IDs survived (a
-  // service worker or extension restart) keep their stored data, and only tabs with new IDs (a
-  // browser restart) are matched by persist key.
+  // Runs on every startup, not only a browser launch: tabs whose IDs survived (a service worker or
+  // extension restart) keep their stored data, and only tabs with new IDs (a browser restart) are
+  // matched by persist key.
   const { tabsToRelock, windowIdsToRelock } = await migratePersistedData(allTabs);
   await Promise.all([settings.lockTabs(tabsToRelock), settings.lockWindows(windowIdsToRelock)]);
 
+  await chrome.storage.session.set({ startupCompletedAt: Date.now() });
   startupComplete = true;
   scheduleCheckToClose();
 }
