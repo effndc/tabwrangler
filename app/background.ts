@@ -87,6 +87,14 @@ async function updateIcon(tab?: chrome.tabs.Tab): Promise<void> {
     return;
   }
 
+  // A Tab Rule pausing all timers stops Tab Wrangler like a pause does, so it shows as one.
+  const allTabs = await chrome.tabs.query({});
+  if (generation !== updateIconGeneration) return;
+  if (findTimerPausingTab(allTabs, settings.get("tabRules")) != null) {
+    await chrome.action.setIcon({ path: ICON_PAUSED_PATH });
+    return;
+  }
+
   // Use the provided tab, or fall back to the active tab in the last focused window.
   let activeTab = tab;
   if (activeTab == null) {
@@ -285,6 +293,7 @@ async function isPausedByRule(): Promise<boolean> {
 }
 
 let wasWithinActiveHours: boolean | undefined;
+let wasPausedByRule: boolean | undefined;
 let checkToCloseTimeout: NodeJS.Timeout | undefined;
 function scheduleCheckToClose() {
   if (checkToCloseTimeout != null) clearTimeout(checkToCloseTimeout);
@@ -314,7 +323,14 @@ async function checkToClose() {
 
     // A Tab Rule pausing all timers stops them the same way an idle browser does, so it shares
     // idle's bookkeeping: timers are shifted by the time spent paused once nothing pauses them.
-    const idle = (await isIdle()) || (await isPausedByRule());
+    // The icon is otherwise updated when a tab is selected or loads, which misses a rule starting
+    // or stopping to match for another reason, like another window coming to the front.
+    const pausedByRule = await isPausedByRule();
+    if (pausedByRule !== wasPausedByRule) {
+      wasPausedByRule = pausedByRule;
+      updateIcon();
+    }
+    const idle = pausedByRule || (await isIdle());
     await setIdle(idle);
     if (idle) return;
 

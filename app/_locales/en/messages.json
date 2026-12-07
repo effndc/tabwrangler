@@ -169,6 +169,20 @@
     "description": "Unit of a custom pause length, shown after a number input",
     "message": "hours"
   },
+  "extension_pausedByRule": {
+    "description": "Label of the Pause button while a Tab Rule is pausing all tab timers, in place of 'Pause'",
+    "message": "Paused by rule"
+  },
+  "extension_pausedByRule_tooltip": {
+    "description": "Tooltip on the Pause button, and a line in its menu, while a Tab Rule is pausing all tab timers. Names the open tab that matches the rule.",
+    "message": "A Tab Rule is pausing all tab timers because of this tab: $TAB$. Click to pause until you resume.",
+    "placeholders": {
+      "tab": {
+        "content": "$1",
+        "example": "Security training - Module 4"
+      }
+    }
+  },
   "extension_pausedUntil": {
     "description": "Shown while Tab Wrangler is paused for a set length of time, with the date and time the pause ends",
     "message": "Paused until $TIME$",

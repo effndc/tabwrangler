@@ -7,6 +7,7 @@ import { useMutation } from "@tanstack/react-query";
 import usePauseTimesQuery from "./api/usePauseTimesQuery";
 import { useState } from "react";
 import { useStorageSyncPersistQuery } from "./storage";
+import useTimerPausingTab from "./useTimerPausingTab";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -48,6 +49,7 @@ export default function PauseButton() {
   const { data: storageSyncPersistData } = useStorageSyncPersistQuery();
   const { data: pauseTimes } = usePauseTimesQuery();
   const activeHoursState = useActiveHoursState();
+  const timerPausingTab = useTimerPausingTab();
   const pausedMutation = useMutation({
     mutationFn: (nextPaused: boolean) => (nextPaused ? pauseExtension() : unpauseExtension()),
   });
@@ -111,6 +113,15 @@ export default function PauseButton() {
           "extension_pausedUntil",
           formatPausedUntil(pausedUntil, activeHoursState.now),
         );
+  // A Tab Rule is pausing all timers. The button still pauses by hand, which outlasts the rule.
+  const pausedByRuleText =
+    paused || timerPausingTab == null
+      ? null
+      : chrome.i18n.getMessage(
+          "extension_pausedByRule_tooltip",
+          timerPausingTab.title || timerPausingTab.url || "",
+        );
+  const variant = pausedByRuleText == null ? "secondary" : "warning";
 
   return (
     <Dropdown align="end" as={ButtonGroup} onToggle={setIsMenuOpen} show={isMenuOpen} size="sm">
@@ -118,13 +129,17 @@ export default function PauseButton() {
         disabled={storageSyncPersistData == null}
         onClick={paused ? play : pause}
         size="sm"
-        title={pausedUntilText ?? undefined}
+        title={pausedUntilText ?? pausedByRuleText ?? undefined}
         type="button"
-        variant="secondary"
+        variant={variant}
       >
         {paused ? (
           <>
             <i className="fas fa-play" /> {chrome.i18n.getMessage("extension_resume")}
+          </>
+        ) : pausedByRuleText != null ? (
+          <>
+            <i className="fas fa-pause-circle" /> {chrome.i18n.getMessage("extension_pausedByRule")}
           </>
         ) : (
           <>
@@ -137,7 +152,7 @@ export default function PauseButton() {
         disabled={storageSyncPersistData == null}
         split
         title={chrome.i18n.getMessage("extension_pauseFor")}
-        variant="secondary"
+        variant={variant}
       />
       <Dropdown.Menu style={{ minWidth: "17rem" }}>
         {pausedUntilText != null && (
@@ -145,6 +160,15 @@ export default function PauseButton() {
             <Dropdown.ItemText>
               <i className="fas fa-clock me-1" />
               {pausedUntilText}
+            </Dropdown.ItemText>
+            <Dropdown.Divider />
+          </>
+        )}
+        {pausedByRuleText != null && (
+          <>
+            <Dropdown.ItemText className="text-wrap">
+              <i className="fas fa-pause-circle me-1" />
+              {pausedByRuleText}
             </Dropdown.ItemText>
             <Dropdown.Divider />
           </>

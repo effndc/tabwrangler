@@ -7,9 +7,14 @@ const NOW = new Date(2026, 10, 12, 9, 30).getTime();
 
 const mockPauseExtension = jest.fn((untilMs?: number) => Promise.resolve(untilMs));
 const mockUnpauseExtension = jest.fn(() => Promise.resolve());
-const mockState: { paused: boolean; pausedUntil: number | null } = {
+const mockState: {
+  paused: boolean;
+  pausedUntil: number | null;
+  timerPausingTab: Partial<chrome.tabs.Tab> | null;
+} = {
   paused: false,
   pausedUntil: null,
+  timerPausingTab: null,
 };
 
 jest.mock("./storage", () => ({
@@ -20,6 +25,7 @@ jest.mock("./storage", () => ({
 jest.mock("./api/usePauseTimesQuery", () => () => ({
   data: { pausedUntil: mockState.pausedUntil },
 }));
+jest.mock("./useTimerPausingTab", () => () => mockState.timerPausingTab);
 jest.mock("./useActiveHoursState", () => () => ({
   active: true,
   nextChangeAt: null,
@@ -27,7 +33,7 @@ jest.mock("./useActiveHoursState", () => () => ({
 }));
 
 beforeEach(() => {
-  Object.assign(mockState, { paused: false, pausedUntil: null });
+  Object.assign(mockState, { paused: false, pausedUntil: null, timerPausingTab: null });
   jest.spyOn(Date, "now").mockReturnValue(NOW);
   Object.assign(chrome.i18n, {
     getMessage: (key: string, substitutions?: string | string[]) =>
@@ -124,6 +130,44 @@ describe("PauseButton", () => {
     Object.assign(mockState, { paused: false, pausedUntil: NOW + HOUR_MS });
     renderPauseButton();
     expect(screen.getByText("extension_pause").closest("button")!.title).toBe("");
+  });
+});
+
+describe("PauseButton while a Tab Rule pauses all timers", () => {
+  const TOOLTIP = "extension_pausedByRule_tooltip:Module 4";
+
+  beforeEach(() => {
+    mockState.timerPausingTab = { id: 7, title: "Module 4", url: "https://learn.example.com/4" };
+  });
+
+  test("says so in place of Pause, and still pauses by hand", async () => {
+    renderPauseButton();
+    expect(screen.queryByText("extension_pause")).toBeNull();
+    const button = screen.getByText("extension_pausedByRule");
+    expect(button.closest("button")?.title).toBe(TOOLTIP);
+    fireEvent.click(button);
+    await waitFor(() => expect(mockPauseExtension).toHaveBeenCalledWith(undefined));
+  });
+
+  test("names the tab in the menu", async () => {
+    renderPauseButton();
+    await openMenu();
+    expect(screen.getByText(TOOLTIP)).toBeTruthy();
+  });
+
+  test("falls back to the tab's address when it has no title", () => {
+    mockState.timerPausingTab = { id: 7, title: "", url: "https://learn.example.com/4" };
+    renderPauseButton();
+    expect(screen.getByText("extension_pausedByRule").closest("button")?.title).toBe(
+      "extension_pausedByRule_tooltip:https://learn.example.com/4",
+    );
+  });
+
+  test("shows Resume, not the rule, once paused by hand", () => {
+    mockState.paused = true;
+    renderPauseButton();
+    expect(screen.getByText("extension_resume")).toBeTruthy();
+    expect(screen.queryByText("extension_pausedByRule")).toBeNull();
   });
 });
 
