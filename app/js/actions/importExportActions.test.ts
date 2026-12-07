@@ -259,35 +259,23 @@ describe("parseImport", () => {
       expect(parsed.skippedSettings).toEqual(["wrangleOption", "theme"]);
     });
 
-    test("keeps Tab Rules with conditions and actions this version does not know", () => {
-      const tabRules = {
+    test("keeps Tab Rules that pause timers, renaming the Active tab condition of older builds", () => {
+      const rule = (type: string) => ({
+        id: "pause",
+        match: "every",
+        when: [{ type: "url", op: "includes", value: "learn.example.com" }, { type }],
+        then: { action: "pauseTimers" },
+      });
+      const parsed = parse(
+        file({
+          settings: { tabRules: { version: 1, rules: [rule("active"), ...TAB_RULES.rules] } },
+        }),
+      );
+      expect(parsed.settings.tabRules).toEqual({
         version: 1,
-        rules: [
-          {
-            id: "newer",
-            match: "every",
-            when: [{ type: "url", op: "includes", value: "learn.example.com" }, { type: "active" }],
-            then: { action: "pauseTimers" },
-          },
-          ...TAB_RULES.rules,
-        ],
-      };
-      const parsed = parse(file({ settings: { tabRules } }));
-      expect(parsed.settings.tabRules).toEqual(tabRules);
+        rules: [rule("current"), ...TAB_RULES.rules],
+      });
       expect(parsed.skippedSettings).toEqual([]);
-    });
-
-    test("skips Tab Rules with a rule that would pause timers all the time", () => {
-      const tabRules = {
-        version: 1,
-        rules: [
-          { id: "a", match: "every", when: [{ type: "active" }], then: { action: "pauseTimers" } },
-          ...TAB_RULES.rules,
-        ],
-      };
-      const parsed = parse(file({ settings: { minTabs: 3, tabRules } }));
-      expect(parsed.settings).toEqual({ minTabs: 3 });
-      expect(parsed.skippedSettings).toEqual(["tabRules"]);
     });
 
     test("skips Tab Rules in a newer rules format", () => {

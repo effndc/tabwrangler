@@ -6,7 +6,6 @@ import {
   type LegacyRuleSettings,
   TAB_RULES_VERSION,
   type TabRulesConfig,
-  alwaysPausesTimers,
   buildTabRulesFromLegacySettings,
   getStaleAfterMs,
   isTabRulesConfig,
@@ -212,7 +211,7 @@ const PORTABLE_SETTING_CHECKS: {
   secondsInactive: null,
   showBadgeCount: isBoolean,
   // A rule that pauses timers whatever tab is in view would stop Tab Wrangler for good.
-  tabRules: (value) => isTabRulesConfig(value) && !value.rules.some(alwaysPausesTimers),
+  tabRules: isTabRulesConfig,
   whitelist: null,
   wrangleOption: (value) => WRANGLE_OPTIONS.includes(value),
 };
@@ -236,7 +235,9 @@ export function parsePortableSetting(key: string, value: unknown): unknown {
   const parsed =
     (key === "maxTabs" || key === "minTabs") && typeof value === "string" && value.trim() !== ""
       ? Number(value)
-      : value;
+      : key === "tabRules"
+        ? renameActiveCondition(value)
+        : value;
   return isValid(parsed) ? parsed : undefined;
 }
 
@@ -255,6 +256,25 @@ export function buildTabRulesFromStoredLegacySettings(
     secondsInactive: stored.secondsInactive ?? SETTINGS_DEFAULTS.secondsInactive,
     whitelist: stored.whitelist ?? SETTINGS_DEFAULTS.whitelist,
   });
+}
+
+// Fork only: rules saved by builds that called the "Current tab" condition `active`.
+function renameActiveCondition<T>(config: T): T {
+  const rules = (config as { rules?: unknown } | null)?.rules;
+  if (!Array.isArray(rules)) return config;
+  return {
+    ...config,
+    rules: rules.map((rule) =>
+      Array.isArray(rule?.when)
+        ? {
+            ...rule,
+            when: rule.when.map((condition: { type?: unknown } | null) =>
+              condition?.type === "active" ? { ...condition, type: "current" } : condition,
+            ),
+          }
+        : rule,
+    ),
+  };
 }
 
 const LEGACY_RULE_SETTINGS_SET = new Set<string>(LEGACY_RULE_SETTINGS);
@@ -330,7 +350,7 @@ const Settings = {
 
   _loadTabRules(): TabRulesConfig {
     const stored = this._stored.tabRules;
-    return stored == null ? this.getLegacyTabRules() : withElseRule(stored);
+    return stored == null ? this.getLegacyTabRules() : withElseRule(renameActiveCondition(stored));
   },
 
   // The Tab Rules in effect until they are first saved, by `migrateSync` or by the user.

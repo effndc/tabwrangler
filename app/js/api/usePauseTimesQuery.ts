@@ -12,7 +12,7 @@ const PAUSE_TIMES_QUERY_KEY = ["pauseTimesQuery"] as const;
 /**
  * Returns when the extension was paused on this device and when the browser became idle. Tab
  * timers do not count down after either time. Also returns how far tab times exclude time outside
- * active hours, and when a timed pause ends.
+ * active hours and time paused by a Tab Rule, and when a timed pause ends.
  */
 export default function usePauseTimesQuery() {
   const queryClient = useQueryClient();
@@ -27,7 +27,8 @@ export default function usePauseTimesQuery() {
         ("clockCheckedAt" in changes ||
           "idleAt" in changes ||
           "pausedAt" in changes ||
-          "pausedUntil" in changes)
+          "pausedUntil" in changes ||
+          "rulePauseCheckedAt" in changes)
       )
         queryClient.invalidateQueries({ queryKey: PAUSE_TIMES_QUERY_KEY });
     }
@@ -37,9 +38,12 @@ export default function usePauseTimesQuery() {
 
   return useQuery({
     queryFn: () =>
-      chrome.storage.local.get<ClockState & Pick<TimedPauseState, "pausedUntil">>({
+      chrome.storage.local.get<
+        ClockState & Pick<TimedPauseState, "pausedUntil"> & { rulePauseCheckedAt: number | null }
+      >({
         ...CLOCK_STATE_DEFAULTS,
         pausedUntil: TIMED_PAUSE_STATE_DEFAULTS.pausedUntil,
+        rulePauseCheckedAt: null,
       }),
     queryKey: PAUSE_TIMES_QUERY_KEY,
   });

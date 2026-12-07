@@ -16,6 +16,7 @@ import { CHECK_TO_CLOSE_INTERVAL_MS, IDLE_PERMISSIONS } from "./js/constants";
 import { RuntimeMessage, UnwrangleTabsResponse } from "./js/messages";
 import { SessionTab, TabTimes } from "./js/types";
 import {
+  excludeTimeSince,
   findTabToFreeze,
   findTabsToCloseCandidates,
   isTabLocked,
@@ -40,6 +41,7 @@ import {
 } from "./js/commands";
 import { removeAllSavedTabs, unwrangleTabs } from "./js/actions/localStorageActions";
 import Menus from "./js/menus";
+import appWindows from "./js/appWindows";
 import { debounce } from "lodash-es";
 import frontWindow from "./js/frontWindow";
 import { isBrowserInBackground } from "./js/browserFocus";
@@ -135,7 +137,12 @@ chrome.runtime.onStartup.addListener(async () => {
 let onActivatedGeneration = 0;
 chrome.tabs.onActivated.addListener(async function onActivated(tabInfo) {
   const generation = ++onActivatedGeneration;
-  await Promise.all([settings.init(), tabGroupTitles.init(), frontWindow.init()]);
+  await Promise.all([
+    appWindows.init(),
+    frontWindow.init(),
+    settings.init(),
+    tabGroupTitles.init(),
+  ]);
 
   // *Always* update last accessed because onActivated always matters for each tab
   if (settings.get("debounceOnActivated")) debouncedUpdateLastAccessed(tabInfo.tabId);
@@ -203,7 +210,12 @@ chrome.windows.onRemoved.addListener((windowId: number) => {
 
 chrome.commands.onCommand.addListener(async (command) => {
   // A command can be what starts the service worker, before startup has loaded settings.
-  await Promise.all([settings.init(), tabGroupTitles.init(), frontWindow.init()]);
+  await Promise.all([
+    appWindows.init(),
+    frontWindow.init(),
+    settings.init(),
+    tabGroupTitles.init(),
+  ]);
   switch (command) {
     case "lock-unlock-active-tab":
       await lockUnlockActiveTab();
@@ -232,7 +244,7 @@ chrome.commands.onCommand.addListener(async (command) => {
 // Before Tab Rules are first saved, the rules in effect are derived from the legacy settings. So a
 // migration that saves them changes no timeouts.
 async function onTabRulesChanged({ newValue, oldValue }: chrome.storage.StorageChange) {
-  await settings.init();
+  await Promise.all([appWindows.init(), settings.init()]);
   await resetTabTimesPastTimeout(
     oldValue ?? settings.getLegacyTabRules(),
     newValue ?? settings.getLegacyTabRules(),
@@ -286,11 +298,14 @@ async function isIdle(): Promise<boolean> {
   return state !== "active";
 }
 
-async function isPausedByRule(): Promise<boolean> {
-  // Rules matching the active tab need the front window, and a focus change can be missed while
-  // the service worker is stopped.
-  const [tabs] = await Promise.all([chrome.tabs.query({}), frontWindow.refresh()]);
-  return findTimerPausingTab(tabs, settings.get("tabRules")) != null;
+// When a check last found a Tab Rule pausing all tab timers, while one has been since. Tab times
+// exclude the time paused up to here. Stored too, for the open-tabs list to show where countdowns
+// stopped.
+let rulePauseCheckedAt: number | undefined;
+async function endRulePause() {
+  if (rulePauseCheckedAt == null) return;
+  rulePauseCheckedAt = undefined;
+  await chrome.storage.local.set({ rulePauseCheckedAt: null });
 }
 
 async function isInBackground(): Promise<boolean> {
@@ -320,25 +335,21 @@ async function checkToClose() {
     }
 
     // Extension is paused, no work needs to be done unless a timed pause has run out. Then the next
-    // check, with the pause over, closes what is stale.
+    // check, with the pause over, closes what is stale. A pause and an idle period exclude their
+    // own time, so a rule's pause ends where they begin.
     if (storageSyncPersist.paused) {
+      await endRulePause();
       await unpauseIfTimedPauseOver();
       return;
     }
 
-    // A Tab Rule pausing all timers stops them the same way an idle browser does, so it shares
-    // idle's bookkeeping: timers are shifted by the time spent paused once nothing pauses them.
-    // The icon is otherwise updated when a tab is selected or loads, which misses a rule starting
-    // or stopping to match for another reason, like another window coming to the front.
-    const pausedByRule = await isPausedByRule();
-    if (pausedByRule !== wasPausedByRule) {
-      wasPausedByRule = pausedByRule;
-      updateIcon();
-    }
     // Time with another application in front is left out the same way as time spent idle.
-    const idle = pausedByRule || (await isIdle()) || (await isInBackground());
+    const idle = (await isIdle()) || (await isInBackground());
     await setIdle(idle);
-    if (idle) return;
+    if (idle) {
+      await endRulePause();
+      return;
+    }
 
     const tabsToClose = await ASYNC_LOCK.acquire("local.tabTimes", async () => {
       const [lastFocusedWindow, allWindows, { tabTimes }] = await Promise.all([
@@ -353,6 +364,24 @@ async function checkToClose() {
       const lockedIds = new Set(settings.get("lockedIds"));
       const lockedWindowIds = new Set(settings.get("lockedWindowIds"));
       const updatedAt = Date.now();
+      const tabRules = settings.get("tabRules");
+
+      // A focus change can be missed while the service worker is stopped.
+      frontWindow.set(lastFocusedWindow.id);
+
+      // While a Tab Rule pauses all timers, add the time since the last check back to every tab,
+      // like time outside active hours, so countdowns stay where they were.
+      const pausedByRule = withinActiveHours && findTimerPausingTab(allTabs, tabRules) != null;
+      if (pausedByRule && rulePauseCheckedAt != null)
+        excludeTimeSince(tabTimes, rulePauseCheckedAt, updatedAt);
+      rulePauseCheckedAt = pausedByRule ? updatedAt : undefined;
+
+      // The icon is otherwise updated when a tab is selected or loads, which misses a rule starting
+      // or stopping to match for another reason, like another window coming to the front.
+      if (pausedByRule !== wasPausedByRule) {
+        wasPausedByRule = pausedByRule;
+        updateIcon();
+      }
 
       // Update active tab in last focused window to make sure it does not get closed.
       const tabIdToFreeze = findTabToFreeze(allWindows, lastFocusedWindow.id, tabTimes);
@@ -360,16 +389,15 @@ async function checkToClose() {
 
       // Refresh tabs locked by a rule so they get a full timer once the rule stops matching, like
       // when audio stops or a tab is unpinned.
-      const tabRules = settings.get("tabRules");
       allTabs.forEach((tab) => {
         if (isLockOutcome(getTabOutcome(tab, tabRules))) tabTimes[String(tab.id)] = updatedAt;
       });
 
-      // Outside active hours nothing closes, but the persist keys below are still stored so locks
-      // and tab times survive a browser restart.
+      // Outside active hours and while a rule pauses all timers nothing closes, but the persist
+      // keys below are still stored so locks and tab times survive a browser restart.
       let candidateTabs: chrome.tabs.Tab[] = [];
       const minTabsStrategy = settings.get("minTabsStrategy");
-      if (withinActiveHours) {
+      if (withinActiveHours && !pausedByRule) {
         switch (minTabsStrategy) {
           case "allWindows":
             // * "allWindows" - sum tabs across all open browser windows
@@ -417,6 +445,7 @@ async function checkToClose() {
       await chrome.storage.local.set({
         lockedTabPersistKeys,
         lockedWindowPersistKeys,
+        rulePauseCheckedAt: rulePauseCheckedAt ?? null,
         tabTimes: nextTabTimes,
         tabTimesByPersistKey: nextTabTimesByPersistKey,
       });
@@ -585,6 +614,7 @@ async function startup() {
     isBrowserLaunch ? tabsRestoredPromise : null,
     settings.init(),
     tabGroupTitles.init(),
+    appWindows.init(),
     frontWindow.init(),
   ]);
 

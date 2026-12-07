@@ -134,7 +134,7 @@ export async function wrangleTabsAndPersist(
  */
 export async function resetTabTimesPastTimeout(prev: TabRulesConfig, next: TabRulesConfig) {
   const [tabs, { tabTimes }] = await Promise.all([
-    chrome.tabs.query({ windowType: "normal" }),
+    chrome.tabs.query({}),
     chrome.storage.local.get<{ tabTimes: TabTimes }>({ tabTimes: {} }),
   ]);
   const now = Date.now();
@@ -195,6 +195,15 @@ export type TabLockStatus =
   | { locked: true; reason: "manual" }
   | { locked: true; reason: "rule"; rule: TabRule }
   | { locked: true; reason: "window" };
+
+/**
+ * Adds the time since `sinceMs` back to every tab's time, so it does not count against the tab. A
+ * tab used since then stays at `nowMs`: a full timer.
+ */
+export function excludeTimeSince(tabTimes: TabTimes, sinceMs: number, nowMs: number): void {
+  for (const tabId of Object.keys(tabTimes))
+    tabTimes[tabId] = Math.min(tabTimes[tabId] + nowMs - sinceMs, nowMs);
+}
 
 export function getTabLockStatus(
   tab: chrome.tabs.Tab,

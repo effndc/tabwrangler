@@ -87,9 +87,9 @@ Wrangler is allowed to close.
   holding off on closing tabs because the minimum hasn't been reached yet.
 - **Pause**: The extension can be paused from the popup header, stopping all countdowns and
   auto-closing until you resume it. A Tab Rule can also pause all countdowns for as long as a tab
-  matches it, like while a training page is the tab in view (the active tab of the browser window
-  in front): add a rule with the "Pause all tab timers" action. The tab doing the pausing shows
-  "Pausing timers".
+  matches it, like while a training page is the "Current tab" (the selected tab of the browser
+  window you used last): add a rule with the "Pause all tab timers" action. The tab doing the
+  pausing shows "Pausing timers", and the others show their frozen countdown.
 - **Pause for a set time**: The menu next to the Pause button pauses for a number of hours or days,
   for a stretch of focused work that opens a lot of tabs. When the time is up, or you resume early,
   tabs that were open when the pause began get a full timer, and tabs opened during the pause are
