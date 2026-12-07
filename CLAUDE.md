@@ -42,7 +42,7 @@ All coordination goes through storage events:
 | `local` | `pausedAt`             | Timestamp when paused; absent when running                               |
 | `local` | `pausedUntil`          | Timestamp when a timed pause ends by itself; absent otherwise            |
 | `local` | `pausedTabUrls`        | URLs of tabs open when a timed pause began; they get full timers when it ends |
-| `local` | `idleAt`               | Timestamp when timers stopped for an idle browser (`pauseWhenIdle`) or a `pauseTimers` rule; absent when running |
+| `local` | `idleAt`               | Timestamp when timers stopped for an idle computer (`pauseWhenIdle`), a browser in the background (`pauseWhenInBackground`) or a `pauseTimers` rule; absent when running |
 | `local` | `browserStartedAt`     | Timestamp of last browser start; saved `groupId`s older than it are stale |
 | `local` | `clockCheckedAt`       | `tabTimes` exclude time outside `activeHours` up to this timestamp        |
 | `session` | `startupCompletedAt` | Timestamp startup last finished; absent means a browser launch, not a service worker restart |

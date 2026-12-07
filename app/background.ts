@@ -42,6 +42,7 @@ import { removeAllSavedTabs, unwrangleTabs } from "./js/actions/localStorageActi
 import Menus from "./js/menus";
 import { debounce } from "lodash-es";
 import frontWindow from "./js/frontWindow";
+import { isBrowserInBackground } from "./js/browserFocus";
 import settings from "./js/settings";
 import tabGroupTitles from "./js/tabGroupTitles";
 
@@ -292,6 +293,10 @@ async function isPausedByRule(): Promise<boolean> {
   return findTimerPausingTab(tabs, settings.get("tabRules")) != null;
 }
 
+async function isInBackground(): Promise<boolean> {
+  return settings.get("pauseWhenInBackground") && (await isBrowserInBackground());
+}
+
 let wasWithinActiveHours: boolean | undefined;
 let wasPausedByRule: boolean | undefined;
 let checkToCloseTimeout: NodeJS.Timeout | undefined;
@@ -330,7 +335,8 @@ async function checkToClose() {
       wasPausedByRule = pausedByRule;
       updateIcon();
     }
-    const idle = pausedByRule || (await isIdle());
+    // Time with another application in front is left out the same way as time spent idle.
+    const idle = pausedByRule || (await isIdle()) || (await isInBackground());
     await setIdle(idle);
     if (idle) return;
 
