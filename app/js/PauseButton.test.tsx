@@ -1,40 +1,44 @@
 import PauseButton, { formatPausedUntil } from "./PauseButton";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const HOUR_MS = 60 * 60 * 1000;
 const NOW = new Date(2026, 10, 12, 9, 30).getTime();
 
-const mockPauseExtension = jest.fn((untilMs?: number) => Promise.resolve(untilMs));
-const mockUnpauseExtension = jest.fn(() => Promise.resolve());
-const mockState: {
-  paused: boolean;
-  pausedUntil: number | null;
-  timerPausingTab: Partial<chrome.tabs.Tab> | null;
-} = {
-  paused: false,
-  pausedUntil: null,
-  timerPausingTab: null,
-};
+const { mockPauseExtension, mockState, mockUnpauseExtension } = vi.hoisted(() => {
+  const mockState: {
+    paused: boolean;
+    pausedUntil: number | null;
+    timerPausingTab: Partial<chrome.tabs.Tab> | null;
+  } = {
+    paused: false,
+    pausedUntil: null,
+    timerPausingTab: null,
+  };
+  return {
+    mockPauseExtension: vi.fn((untilMs?: number) => Promise.resolve(untilMs)),
+    mockState,
+    mockUnpauseExtension: vi.fn(() => Promise.resolve()),
+  };
+});
 
-jest.mock("./storage", () => ({
+vi.mock("./storage", () => ({
   pauseExtension: (untilMs?: number) => mockPauseExtension(untilMs),
   unpauseExtension: () => mockUnpauseExtension(),
   useStorageSyncPersistQuery: () => ({ data: { paused: mockState.paused, theme: "system" } }),
 }));
-jest.mock("./api/usePauseTimesQuery", () => () => ({
-  data: { pausedUntil: mockState.pausedUntil },
+vi.mock("./api/usePauseTimesQuery", () => ({
+  default: () => ({ data: { pausedUntil: mockState.pausedUntil } }),
 }));
-jest.mock("./useTimerPausingTab", () => () => mockState.timerPausingTab);
-jest.mock("./useActiveHoursState", () => () => ({
-  active: true,
-  nextChangeAt: null,
-  now: Date.now(),
+vi.mock("./useTimerPausingTab", () => ({ default: () => mockState.timerPausingTab }));
+vi.mock("./useActiveHoursState", () => ({
+  default: () => ({ active: true, nextChangeAt: null, now: Date.now() }),
 }));
 
 beforeEach(() => {
   Object.assign(mockState, { paused: false, pausedUntil: null, timerPausingTab: null });
-  jest.spyOn(Date, "now").mockReturnValue(NOW);
+  vi.spyOn(Date, "now").mockReturnValue(NOW);
   Object.assign(chrome.i18n, {
     getMessage: (key: string, substitutions?: string | string[]) =>
       substitutions == null ? key : `${key}:${[substitutions].flat().join(",")}`,

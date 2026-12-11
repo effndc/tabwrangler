@@ -1,4 +1,5 @@
 import { ALWAYS_ACTIVE_HOURS, type DayOfWeek } from "./activeHours";
+import { type Mock, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   excludeTimeOutsideActiveHours,
   migrateSync,
@@ -16,7 +17,7 @@ Object.assign(global, { TextEncoder });
 
 beforeEach(async () => {
   await chrome.storage.local.clear();
-  settings.stayOpen = jest.fn(() => 3_600_000); // large stayOpen so clamping never kicks in
+  settings.stayOpen = vi.fn(() => 3_600_000); // large stayOpen so clamping never kicks in
 });
 
 describe("setIdle", () => {
@@ -24,7 +25,7 @@ describe("setIdle", () => {
   const activeAtMs = 46_000; // idle for 45 seconds
 
   test("records when the browser became idle", async () => {
-    jest.spyOn(Date, "now").mockReturnValue(idleAtMs);
+    vi.spyOn(Date, "now").mockReturnValue(idleAtMs);
 
     await setIdle(true);
 
@@ -34,7 +35,7 @@ describe("setIdle", () => {
 
   test("keeps the original idle time while still idle", async () => {
     await chrome.storage.local.set({ idleAt: idleAtMs });
-    jest.spyOn(Date, "now").mockReturnValue(activeAtMs);
+    vi.spyOn(Date, "now").mockReturnValue(activeAtMs);
 
     await setIdle(true);
 
@@ -44,7 +45,7 @@ describe("setIdle", () => {
 
   test("shifts tab times by the idle duration once active", async () => {
     await chrome.storage.local.set({ idleAt: idleAtMs, tabTimes: { "1": 500 } });
-    jest.spyOn(Date, "now").mockReturnValue(activeAtMs);
+    vi.spyOn(Date, "now").mockReturnValue(activeAtMs);
 
     await setIdle(false);
 
@@ -55,7 +56,7 @@ describe("setIdle", () => {
 
   test("leaves tab times unchanged when active and was not idle", async () => {
     await chrome.storage.local.set({ tabTimes: { "1": 500 } });
-    jest.spyOn(Date, "now").mockReturnValue(activeAtMs);
+    vi.spyOn(Date, "now").mockReturnValue(activeAtMs);
 
     await setIdle(false);
 
@@ -70,7 +71,7 @@ describe("pauseOnInstall", () => {
   });
 
   test("pauses a fresh install", async () => {
-    jest.spyOn(Date, "now").mockReturnValue(46_000);
+    vi.spyOn(Date, "now").mockReturnValue(46_000);
 
     await pauseOnInstall("install");
 
@@ -100,7 +101,7 @@ describe("pauseOnInstall", () => {
 describe("pauseExtension", () => {
   test("ends an in-progress idle period before pausing", async () => {
     await chrome.storage.local.set({ idleAt: 1_000, tabTimes: { "1": 500 } });
-    jest.spyOn(Date, "now").mockReturnValue(46_000);
+    vi.spyOn(Date, "now").mockReturnValue(46_000);
 
     await pauseExtension();
 
@@ -124,7 +125,7 @@ describe("excludeTimeOutsideActiveHours", () => {
   const tabTime = fridayCheckAt - HOUR_MS;
 
   beforeEach(() => {
-    settings.stayOpen = jest.fn(() => 7 * 24 * HOUR_MS);
+    settings.stayOpen = vi.fn(() => 7 * 24 * HOUR_MS);
     settings.cache.activeHours = ([1, 2, 3, 4, 5] as DayOfWeek[]).map((dayOfWeek) => ({
       dayOfWeek,
       startMinute: 9 * 60,
@@ -138,7 +139,7 @@ describe("excludeTimeOutsideActiveHours", () => {
 
   test("starts the clock without shifting tab times", async () => {
     await chrome.storage.local.set({ tabTimes: { "1": tabTime } });
-    jest.spyOn(Date, "now").mockReturnValue(saturdayAt);
+    vi.spyOn(Date, "now").mockReturnValue(saturdayAt);
 
     await excludeTimeOutsideActiveHours();
 
@@ -152,7 +153,7 @@ describe("excludeTimeOutsideActiveHours", () => {
 
   test("leaves tab times alone outside active hours", async () => {
     await chrome.storage.local.set({ clockCheckedAt: fridayCheckAt, tabTimes: { "1": tabTime } });
-    jest.spyOn(Date, "now").mockReturnValue(saturdayAt);
+    vi.spyOn(Date, "now").mockReturnValue(saturdayAt);
 
     await excludeTimeOutsideActiveHours();
 
@@ -170,7 +171,7 @@ describe("excludeTimeOutsideActiveHours", () => {
       clockCheckedAt: fridayCheckAt,
       tabTimes: { "1": tabTime, "2": tabActivatedOnSaturdayAt },
     });
-    jest.spyOn(Date, "now").mockReturnValue(mondayAt);
+    vi.spyOn(Date, "now").mockReturnValue(mondayAt);
 
     await excludeTimeOutsideActiveHours();
 
@@ -190,13 +191,13 @@ describe("excludeTimeOutsideActiveHours", () => {
       idleAt: saturdayAt,
       tabTimes: { "1": tabTime },
     });
-    jest.spyOn(Date, "now").mockReturnValue(saturdayAt + 5_000);
+    vi.spyOn(Date, "now").mockReturnValue(saturdayAt + 5_000);
 
     await excludeTimeOutsideActiveHours();
     let { tabTimes } = await chrome.storage.local.get("tabTimes");
     expect(tabTimes["1"]).toBe(tabTime + (saturdayAt - fridayEndAt));
 
-    jest.spyOn(Date, "now").mockReturnValue(mondayAt);
+    vi.spyOn(Date, "now").mockReturnValue(mondayAt);
     await excludeTimeOutsideActiveHours();
     await setIdle(false);
     ({ tabTimes } = await chrome.storage.local.get("tabTimes"));
@@ -211,18 +212,18 @@ describe("excludeTimeOutsideActiveHours", () => {
     settings.cache.activeHours = ALWAYS_ACTIVE_HOURS;
     await chrome.storage.local.set({ clockCheckedAt: mondayCheckAt, tabTimes: { "1": tabTime } });
 
-    jest.spyOn(Date, "now").mockReturnValue(mondayOffAt);
+    vi.spyOn(Date, "now").mockReturnValue(mondayOffAt);
     settings.cache.activeHours = withoutMonday;
     await onActiveHoursChanged(ALWAYS_ACTIVE_HOURS);
 
-    jest.spyOn(Date, "now").mockReturnValue(mondayOffAt + 5_000);
+    vi.spyOn(Date, "now").mockReturnValue(mondayOffAt + 5_000);
     await excludeTimeOutsideActiveHours();
 
-    jest.spyOn(Date, "now").mockReturnValue(mondayOnAt);
+    vi.spyOn(Date, "now").mockReturnValue(mondayOnAt);
     settings.cache.activeHours = ALWAYS_ACTIVE_HOURS;
     await onActiveHoursChanged(withoutMonday);
 
-    jest.spyOn(Date, "now").mockReturnValue(mondayOnAt + 5_000);
+    vi.spyOn(Date, "now").mockReturnValue(mondayOnAt + 5_000);
     await excludeTimeOutsideActiveHours();
 
     const { tabTimes } = await chrome.storage.local.get("tabTimes");
@@ -236,7 +237,7 @@ describe("excludeTimeOutsideActiveHours", () => {
       tabTimes: { "1": tabTime },
       tabTimesByPersistKey: { "https://example.com/": tabTime },
     });
-    jest.spyOn(Date, "now").mockReturnValue(saturdayAt + 5_000);
+    vi.spyOn(Date, "now").mockReturnValue(saturdayAt + 5_000);
 
     await excludeTimeOutsideActiveHours();
 
@@ -246,13 +247,13 @@ describe("excludeTimeOutsideActiveHours", () => {
 
   test("excludes the time before a pause, which excludes the rest", async () => {
     await chrome.storage.local.set({ clockCheckedAt: fridayCheckAt, tabTimes: { "1": tabTime } });
-    jest.spyOn(Date, "now").mockReturnValue(saturdayAt);
+    vi.spyOn(Date, "now").mockReturnValue(saturdayAt);
     await pauseExtension();
 
-    jest.spyOn(Date, "now").mockReturnValue(saturdayAt + 5_000);
+    vi.spyOn(Date, "now").mockReturnValue(saturdayAt + 5_000);
     await excludeTimeOutsideActiveHours();
 
-    jest.spyOn(Date, "now").mockReturnValue(mondayAt);
+    vi.spyOn(Date, "now").mockReturnValue(mondayAt);
     await excludeTimeOutsideActiveHours();
     await unpauseExtension();
 
@@ -267,7 +268,7 @@ describe("timed pause", () => {
   const LOCAL_KEYS = ["pausedAt", "pausedTabUrls", "pausedUntil"];
 
   function mockOpenTabs(tabs: Array<Partial<chrome.tabs.Tab>>) {
-    (chrome.tabs.query as jest.Mock).mockResolvedValue(tabs);
+    (chrome.tabs.query as Mock).mockResolvedValue(tabs);
   }
 
   async function isPaused() {
@@ -276,7 +277,7 @@ describe("timed pause", () => {
   }
 
   beforeEach(() => {
-    jest.spyOn(Date, "now").mockReturnValue(pausedAtMs);
+    vi.spyOn(Date, "now").mockReturnValue(pausedAtMs);
     mockOpenTabs([
       { id: 1, url: "https://example.com/before" },
       { id: 2, url: "https://example.com/before" },
@@ -297,7 +298,7 @@ describe("timed pause", () => {
 
   test("keeps when it began and its tabs when given a later end", async () => {
     await pauseExtension(untilMs);
-    jest.spyOn(Date, "now").mockReturnValue(300_000);
+    vi.spyOn(Date, "now").mockReturnValue(300_000);
     mockOpenTabs([{ id: 4, url: "https://example.com/opened-during" }]);
 
     await pauseExtension(900_000);
@@ -311,7 +312,7 @@ describe("timed pause", () => {
 
   test("keeps when a pause without an end began when it is given one", async () => {
     await pauseExtension();
-    jest.spyOn(Date, "now").mockReturnValue(300_000);
+    vi.spyOn(Date, "now").mockReturnValue(300_000);
 
     await pauseExtension(untilMs);
 
@@ -333,7 +334,7 @@ describe("timed pause", () => {
 
   test("does not end before its time", async () => {
     await pauseExtension(untilMs);
-    jest.spyOn(Date, "now").mockReturnValue(untilMs - 1);
+    vi.spyOn(Date, "now").mockReturnValue(untilMs - 1);
 
     expect(await unpauseIfTimedPauseOver()).toBe(false);
     expect(await isPaused()).toBe(true);
@@ -347,7 +348,7 @@ describe("timed pause", () => {
       { id: 4, url: "https://example.com/opened-early-in-the-pause" },
       { id: 5, url: "https://example.com/used-just-now" },
     ]);
-    jest.spyOn(Date, "now").mockReturnValue(untilMs);
+    vi.spyOn(Date, "now").mockReturnValue(untilMs);
 
     expect(await unpauseIfTimedPauseOver()).toBe(true);
 
@@ -365,7 +366,7 @@ describe("timed pause", () => {
       { id: 1, url: "https://example.com/before" },
       { id: 4, url: "https://example.com/opened-during" },
     ]);
-    jest.spyOn(Date, "now").mockReturnValue(300_000);
+    vi.spyOn(Date, "now").mockReturnValue(300_000);
 
     await unpauseExtension();
 
@@ -375,7 +376,7 @@ describe("timed pause", () => {
 
   test("never ends a pause without an end", async () => {
     await pauseExtension();
-    jest.spyOn(Date, "now").mockReturnValue(untilMs * 10);
+    vi.spyOn(Date, "now").mockReturnValue(untilMs * 10);
 
     expect(await unpauseIfTimedPauseOver()).toBe(false);
     expect(await isPaused()).toBe(true);
@@ -384,7 +385,7 @@ describe("timed pause", () => {
   test("leaves a pause without an end shifting tab times when it is resumed", async () => {
     await chrome.storage.local.set({ tabTimes: { "1": 500 } });
     await pauseExtension();
-    jest.spyOn(Date, "now").mockReturnValue(300_000);
+    vi.spyOn(Date, "now").mockReturnValue(300_000);
 
     await unpauseExtension();
 
